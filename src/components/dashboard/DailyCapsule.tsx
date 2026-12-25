@@ -51,10 +51,6 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
   const [contextDraft, setContextDraft] = useState('');
   const [editingContext, setEditingContext] = useState(false);
 
-  useEffect(() => {
-    setContextDraft(todayContext || '');
-  }, [todayContext]);
-
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -195,7 +191,10 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
         ) : (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setEditingContext(true)}
+              onClick={() => {
+                setContextDraft(todayContext || '');
+                setEditingContext(true);
+              }}
               className="flex-1 flex items-center gap-2 text-xs font-bold text-ink/80 doodle-input px-3 py-2 text-left min-w-0 cursor-pointer hover:bg-marigold/15"
             >
               <CalendarDays size={14} className="shrink-0 text-plum" />
