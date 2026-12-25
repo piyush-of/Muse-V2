@@ -3,19 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { signOut } from 'next-auth/react';
-import {
-  Sun,
-  Moon,
-  LogOut,
-  Layers,
-  Briefcase,
-  Search,
-  User,
-  Menu,
-  X,
-} from 'lucide-react';
-import LivingBackground from '@/components/ui/LivingBackground';
+import { signOut } from 'firebase/auth';
+import { LogOut, Layers, Shirt, Compass, Sparkles, Menu, X } from 'lucide-react';
+import { MotionConfig } from 'framer-motion';
+import { getClientAuth } from '@/lib/firebase-client';
 import { updateUserLocation } from '@/actions/settings';
 
 interface DashboardShellProps {
@@ -28,181 +19,126 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
-export default function DashboardShell({ user, hasLocation = false, children }: DashboardShellProps) {
+const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Today', icon: Layers },
+  { href: '/dashboard/closet', label: 'Closet', icon: Shirt },
+  { href: '/dashboard/discover', label: 'Discover', icon: Compass },
+  { href: '/dashboard/profile', label: 'Style DNA', icon: Sparkles },
+];
+
+export default function DashboardShell({
+  user,
+  hasLocation = false,
+  children,
+}: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [isDark, setIsDark] = useState<boolean>(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Sync theme class with HTML element
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('muse_theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const darkActive = savedTheme === 'dark' || (!savedTheme && prefersDark);
-    setIsDark(darkActive);
-
-    const root = document.documentElement;
-    if (darkActive) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-  }, []);
-
-  // One-time, best-effort location capture so daily capsule weather is real
-  // for this person instead of the default fallback city. Silently no-ops if
-  // the browser has no geolocation support or the person denies permission.
+  // One-time best-effort geolocation for local weather in daily capsule
   useEffect(() => {
     if (hasLocation || !('geolocation' in navigator)) return;
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        updateUserLocation(position.coords.latitude, position.coords.longitude).catch(() => {});
+      (pos) => {
+        updateUserLocation(pos.coords.latitude, pos.coords.longitude).catch(() => {});
       },
-      () => {
-        /* permission denied or unavailable — the default fallback city still works fine */
-      },
+      () => {},
       { timeout: 8000 }
     );
   }, [hasLocation]);
 
-  const toggleTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    const root = document.documentElement;
-    if (nextDark) {
-      root.classList.add('dark');
-      localStorage.setItem('muse_theme', 'dark');
-    } else {
-      root.classList.remove('dark');
-      localStorage.setItem('muse_theme', 'light');
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/session', { method: 'DELETE' });
+      await signOut(getClientAuth()).catch(() => {});
+    } finally {
+      router.push('/');
+      router.refresh();
     }
   };
 
-  // Four tabs, matching the product vision's IA (Home / Closet / Discover / Profile) —
-  // keep this list in sync with what actually has a page.tsx under src/app/dashboard.
-  const navItems = [
-    { href: '/dashboard', label: 'Today', icon: Layers },
-    { href: '/dashboard/closet', label: 'Wardrobe', icon: Briefcase },
-    { href: '/dashboard/discover', label: 'Discover', icon: Search },
-    { href: '/dashboard/profile', label: 'Style DNA', icon: User },
-  ];
-
-  const handleSignOut = async () => {
-    await signOut({ callbackUrl: '/' });
-  };
-
   return (
-    <div className="film-grain min-h-screen flex flex-col md:flex-row relative">
-      <LivingBackground isDark={isDark} />
-
-      {/* MOBILE HEADER */}
-      <header className="md:hidden flex items-center justify-between px-6 py-4 border-b border-border/65 bg-card/60 backdrop-blur-md sticky top-0 z-[60] w-full">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-full bg-accent flex items-center justify-center">
-            <span className="text-white font-serif font-bold text-[10px] leading-none">M</span>
-          </div>
-          <span className="font-serif font-semibold text-base tracking-tight text-foreground">MUSE</span>
-        </div>
-
-        <div className="flex items-center gap-2">
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen flex flex-col md:flex-row">
+        {/* Mobile header */}
+        <header className="md:hidden sticky top-0 z-50 flex items-center justify-between px-4 py-3 bg-paper border-b-[2.5px] border-ink">
+          <Link href="/dashboard" className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-full bg-marigold border-2 border-ink flex items-center justify-center font-display font-bold text-ink">
+              M
+            </span>
+            <span className="font-display font-bold text-xl text-plum">MUSE</span>
+          </Link>
           <button
-            onClick={toggleTheme}
-            className="w-8 h-8 flex items-center justify-center rounded-xl border border-border bg-card/45 text-muted-foreground hover:text-foreground transition-colors"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Toggle menu"
+            className="w-9 h-9 doodle-btn bg-paper flex items-center justify-center"
           >
-            {isDark ? <Sun size={14} /> : <Moon size={14} />}
+            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="w-8 h-8 flex items-center justify-center rounded-xl border border-border bg-card/45 text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {mobileMenuOpen ? <X size={15} /> : <Menu size={15} />}
-          </button>
-        </div>
-      </header>
+        </header>
 
-      {/* SIDEBAR NAVIGATION */}
-      <aside className={`fixed md:sticky top-0 left-0 bottom-0 z-50 w-64 border-r border-border bg-card/70 backdrop-blur-lg px-6 py-8 flex flex-col justify-between transition-transform duration-300 md:translate-x-0 ${
-        mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-      } h-screen`}>
-        <div className="space-y-8">
-          {/* Logo */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-accent flex items-center justify-center">
-                <span className="text-white font-serif font-bold text-sm leading-none">M</span>
-              </div>
-              <span className="font-serif font-semibold text-xl tracking-tight text-foreground">MUSE</span>
-            </div>
-            <button
-              onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden p-1 rounded hover:bg-muted"
-            >
-              <X size={15} />
-            </button>
+        {/* Sidebar */}
+        <aside
+          className={`fixed md:sticky top-0 left-0 bottom-0 z-40 w-60 h-screen bg-paper border-r-[2.5px] border-ink p-5 flex flex-col justify-between transition-transform duration-200 md:translate-x-0 ${
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="space-y-7">
+            <Link href="/dashboard" className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-full bg-marigold border-[2.5px] border-ink shadow-[2px_2px_0_#1D1438] flex items-center justify-center font-display font-bold text-ink">
+                M
+              </span>
+              <span className="font-display font-bold text-2xl text-plum tracking-tight">MUSE</span>
+            </Link>
+
+            <nav className="space-y-2" aria-label="Dashboard navigation">
+              {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+                const active = pathname === href;
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center gap-3 px-4 py-2.5 font-display text-sm font-bold transition-all ${
+                      active
+                        ? 'doodle-btn bg-plum text-paper'
+                        : 'rounded-xl text-ink hover:bg-marigold/25'
+                    }`}
+                  >
+                    <Icon size={16} />
+                    <span>{label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="space-y-1.5">
-            {navItems.map((item) => {
-              const active = pathname === item.href;
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all duration-300 ${
-                    active
-                      ? 'bg-accent text-accent-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
-                  }`}
-                >
-                  <Icon size={14} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Footer controls */}
-        <div className="space-y-4 pt-6 border-t border-border/40">
-          <div className="flex items-center gap-3 px-2">
-            <div className="w-8 h-8 rounded-full bg-accent/5 border border-accent/10 flex items-center justify-center text-accent">
-              <User size={14} />
-            </div>
-            <div className="overflow-hidden">
-              <p className="text-xs font-bold text-foreground truncate">
+          <div className="pt-4 border-t-2 border-dashed border-ink/25 space-y-3">
+            <div className="px-1 overflow-hidden">
+              <p className="font-display text-sm font-bold text-ink truncate">
                 {user.name || user.email.split('@')[0]}
               </p>
-              <p className="text-[10px] text-muted-foreground truncate">{user.email}</p>
+              <p className="text-xs text-ink/65 truncate">{user.email}</p>
             </div>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              onClick={toggleTheme}
-              className="flex-1 w-10 h-10 flex items-center justify-center rounded-xl border border-border bg-card/45 text-muted-foreground hover:text-foreground transition-colors"
-              title="Toggle Theme"
-            >
-              {isDark ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-
             <button
               onClick={handleSignOut}
-              className="flex-1 w-10 h-10 flex items-center justify-center rounded-xl border border-border bg-card/45 text-muted-foreground hover:text-foreground transition-colors"
-              title="Sign Out"
+              className="w-full doodle-btn bg-paper hover:bg-raspberry/15 text-ink px-4 py-2 font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogOut size={14} />
+              <span>Sign out</span>
             </button>
           </div>
-        </div>
-      </aside>
+        </aside>
 
-      {/* MAIN CONTENT PORT */}
-      <main className="flex-1 relative z-10 p-6 sm:p-10 max-w-5xl mx-auto w-full md:max-h-screen md:overflow-y-auto">
-        {children}
-      </main>
-    </div>
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 bg-ink/35 z-30 md:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+
+        <main className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-8">{children}</main>
+      </div>
+    </MotionConfig>
   );
 }

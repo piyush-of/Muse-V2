@@ -8,10 +8,10 @@ export default async function ProfilePage() {
 
   if (!res.success || !res.profile) {
     return (
-      <div className="space-y-4 animate-slide-up">
-        <h1 className="font-serif text-4xl font-bold tracking-tight text-foreground">Style DNA</h1>
-        <p className="text-sm text-muted-foreground max-w-xl">
-          We couldn't load your style profile right now. Try refreshing the page.
+      <div className="space-y-3">
+        <h1 className="font-display text-4xl font-bold text-ink">Style DNA</h1>
+        <p className="text-sm font-semibold text-ink/70">
+          We couldn&apos;t load your style profile right now. Try refreshing.
         </p>
       </div>
     );

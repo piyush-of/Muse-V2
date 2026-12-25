@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function ClosetPage() {
   const session = await auth();
-  if (!session?.user?.id) {
-    redirect('/auth/login');
+  if (!session?.user) {
+    redirect('/');
   }
 
   const items = await prisma.closetItem.findMany({

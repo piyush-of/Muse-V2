@@ -8,11 +8,11 @@ export default async function DashboardPage() {
   const outfits = res.success ? res.outfits || [] : [];
 
   return (
-    <div className="space-y-8 animate-slide-up">
-      <div className="space-y-2">
-        <h1 className="font-serif text-4xl font-bold tracking-tight text-foreground">Today's Capsule</h1>
-        <p className="text-sm text-muted-foreground leading-relaxed max-w-xl">
-          Context-aware combinations pre-compiled once daily to guarantee zero load latency.
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-4xl font-bold text-ink">Today&apos;s Capsule</h1>
+        <p className="text-sm font-semibold text-ink/70 mt-1 max-w-xl">
+          Daily outfit picks built from your real closet and local weather.
         </p>
       </div>
 

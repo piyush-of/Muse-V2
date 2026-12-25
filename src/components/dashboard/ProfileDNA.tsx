@@ -1,16 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { TrendingUp, AlertCircle, Sparkles } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
+import { GarmentCard } from '@/components/ui/GarmentCard';
 import { TRAIT_LABELS } from '@/constants';
-
-interface ClosetItem {
-  id: string;
-  category: string;
-  color: string;
-  thumbnailUrl: string;
-}
 
 interface ProfileDNAProps {
   profile: {
@@ -23,269 +16,195 @@ interface ProfileDNAProps {
       closetCount: number;
       wearEventsCount: number;
     };
-    rediscoveryItem: ClosetItem | null;
+    rediscoveryItem: {
+      id: string;
+      category: string;
+      color: string;
+      thumbnailUrl: string;
+      photoUrl?: string;
+    } | null;
   };
 }
 
 export default function ProfileDNA({ profile }: ProfileDNAProps) {
   const radarRef = useRef<HTMLCanvasElement>(null);
-  const sparkRef = useRef<HTMLCanvasElement>(null);
 
-  // Animated Radar Fingerprint Drawing
   useEffect(() => {
     const canvas = radarRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    canvas.width = 280;
-    canvas.height = 280;
-    const center = 140;
-    const radius = 90;
-    const traits = profile.traits;
+    const size = 280;
+    canvas.width = size;
+    canvas.height = size;
+    const center = size / 2;
+    const radius = 84;
     const axes = Object.keys(TRAIT_LABELS);
-    const angleStep = (Math.PI * 2) / axes.length;
-    let animFraction = 0;
+    const step = (Math.PI * 2) / axes.length;
 
-    const drawRadar = () => {
-      ctx.clearRect(0, 0, 280, 280);
+    ctx.clearRect(0, 0, size, size);
 
-      // 1. Draw web rings
-      for (let j = 1; j <= 4; j++) {
-        const r = radius * (j / 4);
-        ctx.strokeStyle = 'rgba(75, 59, 102, 0.08)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let i = 0; i < axes.length; i++) {
-          const a = i * angleStep - Math.PI / 2;
-          const x = center + Math.cos(a) * r;
-          const y = center + Math.sin(a) * r;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-        ctx.stroke();
-      }
-
-      // 2. Draw spokes & text tags
-      for (let i = 0; i < axes.length; i++) {
-        const a = i * angleStep - Math.PI / 2;
-        ctx.strokeStyle = 'rgba(75, 59, 102, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(center, center);
-        ctx.lineTo(center + Math.cos(a) * radius, center + Math.sin(a) * radius);
-        ctx.stroke();
-
-        const labelX = center + Math.cos(a) * (radius + 24);
-        const labelY = center + Math.sin(a) * (radius + 15);
-        ctx.fillStyle = 'var(--muted-foreground)';
-        ctx.font = '600 8px var(--font-sans)';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        
-        const [low, high] = TRAIT_LABELS[axes[i]] || ['', ''];
-        ctx.fillText(`${low}↔${high}`, labelX, labelY);
-      }
-
-      // 3. Draw style footprint polygon
-      const breath = Math.sin(Date.now() * 0.0018) * 0.015; // subtle breathing effect
-      ctx.fillStyle = 'rgba(75, 59, 102, 0.16)';
-      ctx.strokeStyle = 'var(--accent)';
-      ctx.lineWidth = 2;
+    // Web rings
+    for (let ring = 1; ring <= 4; ring++) {
+      const r = radius * (ring / 4);
+      ctx.strokeStyle = 'rgba(29, 20, 56, 0.18)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      
-      for (let i = 0; i < axes.length; i++) {
-        const a = i * angleStep - Math.PI / 2;
-        const val = ((traits[axes[i]] ?? 0.5) + breath) * animFraction;
-        const x = center + Math.cos(a) * radius * val;
-        const y = center + Math.sin(a) * radius * val;
+      axes.forEach((_, i) => {
+        const a = i * step - Math.PI / 2;
+        const x = center + Math.cos(a) * r;
+        const y = center + Math.sin(a) * r;
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
-      }
+      });
       ctx.closePath();
-      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Spokes and labels (explicit hex colors since Canvas ignores CSS vars)
+    axes.forEach((key, i) => {
+      const a = i * step - Math.PI / 2;
+      ctx.strokeStyle = 'rgba(29, 20, 56, 0.2)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(center, center);
+      ctx.lineTo(center + Math.cos(a) * radius, center + Math.sin(a) * radius);
       ctx.stroke();
 
-      // Vertex dots
-      for (let i = 0; i < axes.length; i++) {
-        const a = i * angleStep - Math.PI / 2;
-        const val = ((traits[axes[i]] ?? 0.5) + breath) * animFraction;
-        const x = center + Math.cos(a) * radius * val;
-        const y = center + Math.sin(a) * radius * val;
-        ctx.fillStyle = 'var(--card)';
-        ctx.strokeStyle = 'var(--accent)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      if (animFraction < 1) animFraction += 0.03;
-    };
-
-    const interval = setInterval(drawRadar, 30);
-    return () => clearInterval(interval);
-  }, [profile]);
-
-  // Acceptance Rate Sparkline Graph
-  useEffect(() => {
-    const canvas = sparkRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    canvas.width = 180;
-    canvas.height = 45;
-    const points = [40, 48, 55, 52, 60, 68, 65, 74, 80, profile.metrics.acceptanceRate];
-    const step = 180 / (points.length - 1);
-    
-    ctx.clearRect(0, 0, 180, 45);
-
-    // Gradient fill under path
-    const grad = ctx.createLinearGradient(0, 0, 0, 45);
-    grad.addColorStop(0, 'rgba(75, 59, 102, 0.12)');
-    grad.addColorStop(1, 'rgba(75, 59, 102, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(0, 45);
-    points.forEach((val, i) => {
-      const x = i * step;
-      const y = 45 - (val / 100) * 35 - 4;
-      ctx.lineTo(x, y);
+      const [lo, hi] = TRAIT_LABELS[key] || ['', ''];
+      ctx.fillStyle = '#1D1438';
+      ctx.font = '700 10px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `${lo}/${hi}`,
+        center + Math.cos(a) * (radius + 32),
+        center + Math.sin(a) * (radius + 22)
+      );
     });
-    ctx.lineTo(180, 45);
-    ctx.closePath();
-    ctx.fill();
 
-    // Draw line
-    ctx.strokeStyle = 'var(--accent)';
-    ctx.lineWidth = 2;
+    // Style polygon
+    ctx.fillStyle = 'rgba(229, 56, 109, 0.22)';
+    ctx.strokeStyle = '#4A1D6E';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    points.forEach((val, i) => {
-      const x = i * step;
-      const y = 45 - (val / 100) * 35 - 4;
+    axes.forEach((key, i) => {
+      const a = i * step - Math.PI / 2;
+      const val = Math.max(0.1, Math.min(1, profile.traits[key] ?? 0.5));
+      const x = center + Math.cos(a) * radius * val;
+      const y = center + Math.sin(a) * radius * val;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
-    ctx.stroke();
-
-    // Terminal point dot
-    const lastIdx = points.length - 1;
-    const lx = lastIdx * step;
-    const ly = 45 - (points[lastIdx] / 100) * 35 - 4;
-    ctx.fillStyle = 'var(--card)';
-    ctx.strokeStyle = 'var(--accent)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 3.5, 0, Math.PI * 2);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Dots
+    axes.forEach((key, i) => {
+      const a = i * step - Math.PI / 2;
+      const val = Math.max(0.1, Math.min(1, profile.traits[key] ?? 0.5));
+      ctx.fillStyle = '#FFB000';
+      ctx.strokeStyle = '#1D1438';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(center + Math.cos(a) * radius * val, center + Math.sin(a) * radius * val, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
   }, [profile]);
 
   return (
-    <div className="relative w-full space-y-8 animate-slide-up">
-      {/* Header */}
-      <div className="space-y-1">
-        <h1 className="font-serif text-4xl font-bold text-foreground">Style DNA</h1>
-        <p className="text-sm text-muted-foreground max-w-xl">
-          An evolving blueprint of your styling choices compiled directly from your wardrobe and decisions.
+    <div className="space-y-7">
+      <div>
+        <h1 className="font-display text-4xl font-bold text-ink">Style DNA</h1>
+        <p className="text-sm font-semibold text-ink/70 mt-1">
+          Built directly from your uploaded pieces and daily decisions.
         </p>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-8 items-start">
-        {/* Web mesh frame */}
-        <Card className="flex flex-col items-center p-8 bg-card/65 backdrop-blur-md">
-          <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mb-6">Fingerprint Radar</p>
-          <div className="relative flex items-center justify-center min-h-[240px]">
-            <canvas ref={radarRef} style={{ width: '220px', height: '220px' }} />
-          </div>
-          <p className="text-[10px] text-muted-foreground text-center mt-4">
-            Recalculates dynamically with every wardrobe update and outfit review.
-          </p>
+      <div className="grid lg:grid-cols-2 gap-6 items-start">
+        <Card className="flex flex-col items-center py-7">
+          <p className="font-display text-sm font-bold text-plum mb-3">Trait Radar</p>
+          <canvas ref={radarRef} className="w-[260px] h-[260px]" aria-label="Style DNA radar chart" />
         </Card>
 
-        {/* Dynamic metrics panel */}
-        <div className="space-y-6">
-          {/* North Star Card */}
-          <Card className="p-6 bg-card/65 flex justify-between items-center gap-6">
-            <div className="space-y-1">
-              <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">North Star Metric</p>
-              <p className="font-serif text-4xl font-bold text-foreground">{profile.metrics.acceptanceRate}%</p>
-              <p className="text-xs text-muted-foreground">Acceptance rate — no manual edits</p>
-              <p className="text-[9px] text-muted-foreground font-semibold uppercase">{profile.metrics.totalDecisions} Decisions Logged</p>
-            </div>
-            <div className="text-right">
-              <canvas ref={sparkRef} style={{ width: '100px', height: '30px' }} />
-              <p className="text-[10px] text-emerald-600 font-semibold flex items-center justify-end gap-1 mt-1">
-                <TrendingUp size={11} /> Trending Up
+        <div className="space-y-5">
+          <Card className="grid grid-cols-3 gap-3 text-center">
+            <div>
+              <p className="font-display text-3xl font-bold text-raspberry">
+                {profile.metrics.totalDecisions > 0 ? `${profile.metrics.acceptanceRate}%` : '—'}
               </p>
+              <p className="text-[11px] font-bold text-ink/70">Accepted</p>
+            </div>
+            <div>
+              <p className="font-display text-3xl font-bold text-plum">{profile.metrics.closetCount}</p>
+              <p className="text-[11px] font-bold text-ink/70">Pieces</p>
+            </div>
+            <div>
+              <p className="font-display text-3xl font-bold text-teal">{profile.metrics.wearEventsCount}</p>
+              <p className="text-[11px] font-bold text-ink/70">Wears</p>
             </div>
           </Card>
 
-          {/* Archetype traits bar */}
-          <Card className="p-6 bg-card/65 space-y-4">
-            <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Style Trait Meters</p>
-            <div className="space-y-4">
-              {Object.entries(TRAIT_LABELS).map(([key, [lo, hi]]) => {
-                const value = profile.traits[key] ?? 0.5;
-                return (
-                  <div key={key} className="space-y-1.5">
-                    <div className="flex justify-between text-[10px] font-bold text-muted-foreground">
-                      <span>{lo}</span>
-                      <span>{hi}</span>
-                    </div>
-                    <div className="relative h-1.5 bg-background border border-border rounded-full overflow-hidden">
-                      <div
-                        className="absolute top-0 left-0 h-full bg-accent rounded-full transition-all duration-1000"
-                        style={{ width: `${value * 100}%` }}
-                      />
-                    </div>
+          <Card className="space-y-3">
+            <p className="font-display text-sm font-bold text-plum">Trait Bars</p>
+            {Object.entries(TRAIT_LABELS).map(([key, [lo, hi]]) => {
+              const value = Math.max(0, Math.min(1, profile.traits[key] ?? 0.5));
+              return (
+                <div key={key} className="space-y-1">
+                  <div className="flex justify-between text-xs font-bold text-ink/80">
+                    <span>{lo}</span>
+                    <span>{hi}</span>
                   </div>
-                );
-              })}
-            </div>
+                  <div className="h-3 rounded-full border-2 border-ink bg-white overflow-hidden">
+                    <div className="h-full bg-marigold" style={{ width: `${value * 100}%` }} />
+                  </div>
+                </div>
+              );
+            })}
           </Card>
 
-          {/* Colors Card */}
           {profile.topColors.length > 0 && (
-            <Card className="p-6 bg-card/65 space-y-4">
-              <p className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Dominant Color Palette</p>
-              <div className="flex h-6 rounded-xl overflow-hidden border border-border">
-                {profile.topColors.map((color, i) => (
-                  <div key={i} className="flex-1" style={{ backgroundColor: color }} title={color} />
+            <Card className="space-y-3">
+              <p className="font-display text-sm font-bold text-plum">Top Colors</p>
+              <div className="flex h-8 rounded-xl border-2 border-ink overflow-hidden">
+                {profile.topColors.map((hex) => (
+                  <div key={hex} className="flex-1" style={{ backgroundColor: hex }} title={hex} />
                 ))}
               </div>
-              <div className="flex flex-wrap gap-3">
-                {profile.topColors.map((color, i) => (
-                  <div key={i} className="flex items-center gap-1.5 text-[9px] font-mono font-semibold text-muted-foreground">
-                    <div className="w-3 h-3 rounded-full border border-border" style={{ backgroundColor: color }} />
-                    <span>{color}</span>
-                  </div>
+              <div className="flex flex-wrap gap-2">
+                {profile.topColors.map((hex) => (
+                  <span
+                    key={hex}
+                    className="inline-flex items-center gap-1.5 text-xs font-mono font-bold bg-white border-2 border-ink rounded-full px-2 py-0.5"
+                  >
+                    <span className="w-3 h-3 rounded-full border border-ink" style={{ backgroundColor: hex }} />
+                    {hex}
+                  </span>
                 ))}
               </div>
             </Card>
           )}
 
-          {/* Rediscovery card */}
           {profile.rediscoveryItem && (
-            <div className="p-5 rounded-2xl bg-accent/5 border border-accent/15 flex items-start gap-4">
-              <div className="w-12 aspect-[3/4] bg-muted rounded-lg overflow-hidden border border-border flex-shrink-0">
-                <img src={profile.rediscoveryItem.thumbnailUrl} alt="Garment" className="w-full h-full object-cover" />
+            <Card className="flex items-center gap-4 bg-marigold/20">
+              <div className="w-24 shrink-0">
+                <GarmentCard item={profile.rediscoveryItem} compact />
               </div>
               <div className="space-y-1">
-                <span className="text-[9px] bg-accent/15 border border-accent/25 px-2 py-0.5 rounded text-accent font-bold uppercase tracking-wider">
-                  Rediscovery Alert
+                <span className="font-display text-xs font-bold uppercase text-raspberry">
+                  Rediscover this
                 </span>
-                <h4 className="text-xs font-semibold text-foreground mt-1">
-                  Your {profile.rediscoveryItem.category} hasn't been worn in recently generated outfits.
-                </h4>
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  MUSE will prioritize this piece in tomorrow's combinations to ensure balanced wear-frequency across your wardrobe.
+                <p className="text-sm font-bold text-ink">
+                  Your {profile.rediscoveryItem.category.toLowerCase()} is one of your least-worn
+                  pieces.
+                </p>
+                <p className="text-xs text-ink/75">
+                  Daily Capsule naturally boosts neglected items so everything gets worn.
                 </p>
               </div>
-            </div>
+            </Card>
           )}
         </div>
       </div>

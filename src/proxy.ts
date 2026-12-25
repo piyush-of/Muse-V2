@@ -1,31 +1,18 @@
-import { auth } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-export async function proxy(request: NextRequest) {
-  const session = await auth();
-  const { pathname } = request.nextUrl;
+const SESSION_COOKIE = 'muse_session';
 
-  // Protect dashboard routes
-  if (pathname.startsWith('/dashboard')) {
-    if (!session) {
-      const loginUrl = new URL('/auth/login', request.url);
-      loginUrl.searchParams.set('callbackUrl', pathname);
-      return NextResponse.redirect(loginUrl);
+export function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith('/dashboard')) {
+    const hasCookie = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
+    if (!hasCookie) {
+      return NextResponse.redirect(new URL('/', request.url));
     }
   }
-
-  // Redirect authenticated users away from auth pages
-  if (pathname.startsWith('/auth')) {
-    if (session) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
-    }
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/auth/:path*'],
+  matcher: ['/dashboard/:path*'],
 };
-export { auth };

@@ -1,17 +1,24 @@
 import { v2 as cloudinary } from 'cloudinary';
 
-// Configure Cloudinary only if URL or config variables are set
-if (process.env.CLOUDINARY_URL) {
-  cloudinary.config({
-    cloudinary_url: process.env.CLOUDINARY_URL
-  });
-} else if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-    secure: true
-  });
+function configureCloudinary(): boolean {
+  if (process.env.CLOUDINARY_URL) {
+    cloudinary.config({ cloudinary_url: process.env.CLOUDINARY_URL, secure: true });
+    return true;
+  }
+  if (
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+  ) {
+    cloudinary.config({
+      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+      api_key: process.env.CLOUDINARY_API_KEY,
+      api_secret: process.env.CLOUDINARY_API_SECRET,
+      secure: true,
+    });
+    return true;
+  }
+  return false;
 }
 
 export interface UploadResult {
@@ -20,51 +27,39 @@ export interface UploadResult {
 }
 
 /**
- * Uploads a base64 encoded image or raw buffer to Cloudinary
+ * Uploads a base64 image to Cloudinary and throws on failure.
+ * Never returns mock URLs so broken items are never written to the database.
  */
-export async function uploadGarmentPhoto(base64Image: string, fileName: string): Promise<UploadResult> {
-  const isCloudinaryConfigured = !!(
-    process.env.CLOUDINARY_URL ||
-    (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
-  );
-
-  if (!isCloudinaryConfigured) {
-    console.warn("Cloudinary credentials are not set. Returning mock upload paths.");
-    return {
-      originalUrl: `/mock-uploads/${Date.now()}-${fileName}`,
-      thumbnailUrl: `/mock-uploads/${Date.now()}-thumb-${fileName}`
-    };
+export async function uploadGarmentPhoto(
+  base64Image: string,
+  fileName: string,
+  userId: string
+): Promise<UploadResult> {
+  if (!configureCloudinary()) {
+    throw new Error('Image storage is not configured. Set Cloudinary environment variables.');
   }
 
-  try {
-    const uploadOptions = {
-      folder: 'muse_garments',
-      public_id: `${Date.now()}-${fileName.split('.')[0]}`,
-      overwrite: true,
-      resource_type: 'image' as const
-    };
+  const safeName = fileName.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'garment';
+  const response = await cloudinary.uploader.upload(base64Image, {
+    folder: `muse_garments/${userId}`,
+    public_id: `${Date.now()}-${safeName}`,
+    overwrite: true,
+    resource_type: 'image',
+  });
 
-    const response = await cloudinary.uploader.upload(base64Image, uploadOptions);
+  // Pad/fit thumbnail so the whole garment stays uncropped everywhere.
+  const thumbnailUrl = cloudinary.url(response.public_id, {
+    width: 600,
+    height: 750,
+    crop: 'pad',
+    background: 'rgb:fffdf7',
+    quality: 'auto',
+    fetch_format: 'auto',
+    secure: true,
+  });
 
-    // Generate thumbnail using Cloudinary transformation URL features
-    const thumbnailUrl = cloudinary.url(response.public_id, {
-      width: 300,
-      height: 400,
-      crop: 'fill',
-      gravity: 'center',
-      quality: 'auto',
-      fetch_format: 'auto'
-    });
-
-    return {
-      originalUrl: response.secure_url,
-      thumbnailUrl: thumbnailUrl
-    };
-  } catch (error) {
-    console.error("Cloudinary upload failed, returning mock fallback:", error);
-    return {
-      originalUrl: `/mock-uploads/${Date.now()}-${fileName}`,
-      thumbnailUrl: `/mock-uploads/${Date.now()}-thumb-${fileName}`
-    };
-  }
+  return {
+    originalUrl: response.secure_url,
+    thumbnailUrl,
+  };
 }

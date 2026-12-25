@@ -4,15 +4,10 @@ import { prisma } from '@/lib/prisma';
 import { Providers } from '@/providers/providers';
 import DashboardShell from '@/components/dashboard/DashboardShell';
 
-export default async function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
-
   if (!session?.user) {
-    redirect('/auth/login');
+    redirect('/');
   }
 
   const dbUser = await prisma.user.findUnique({
@@ -20,16 +15,12 @@ export default async function DashboardLayout({
     select: { latitude: true, longitude: true },
   });
 
-  // Pass session user data safely
-  const userData = {
-    id: session.user.id || '',
-    email: session.user.email || '',
-    name: session.user.name || '',
-  };
-
   return (
     <Providers>
-      <DashboardShell user={userData} hasLocation={!!(dbUser?.latitude && dbUser?.longitude)}>
+      <DashboardShell
+        user={session.user}
+        hasLocation={Boolean(dbUser?.latitude != null && dbUser?.longitude != null)}
+      >
         {children}
       </DashboardShell>
     </Providers>

@@ -5,7 +5,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function DiscoverPage() {
   const res = await getWardrobeGaps();
-  const gaps = res.success ? res.gaps || [] : [];
-
-  return <DiscoverGrid gaps={gaps} />;
+  return (
+    <DiscoverGrid
+      gaps={res.success ? res.gaps || [] : []}
+      ownedItems={res.success ? res.ownedItems || [] : []}
+    />
+  );
 }

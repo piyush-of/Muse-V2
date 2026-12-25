@@ -1,14 +1,5 @@
 import { Card } from '@/components/ui/Card';
-import { Layers } from 'lucide-react';
-
-interface Recommendation {
-  name: string;
-  brand: string;
-  price: string;
-  material: string;
-  color: string;
-  combos: string;
-}
+import { GarmentCard, type GarmentCardItem } from '@/components/ui/GarmentCard';
 
 interface WardrobeGap {
   id: string;
@@ -16,65 +7,57 @@ interface WardrobeGap {
   type: string;
   description: string;
   impact: string;
-  recommendations: Recommendation[];
+  tip: string;
 }
 
-interface DiscoverGridProps {
+export default function DiscoverGrid({
+  gaps,
+  ownedItems,
+}: {
   gaps: WardrobeGap[];
-}
-
-export default function DiscoverGrid({ gaps }: DiscoverGridProps) {
+  ownedItems: GarmentCardItem[];
+}) {
   return (
-    <div className="space-y-8 animate-slide-up">
-      <div className="space-y-2">
-        <h1 className="font-serif text-4xl font-bold tracking-tight text-foreground">Discover</h1>
-        <p className="text-sm text-muted-foreground leading-relaxed max-w-xl">
-          Wardrobe insight, not a shopping funnel — these are the gaps holding back combinations
-          from the pieces you already own.
+    <div className="space-y-7">
+      <div>
+        <h1 className="font-display text-4xl font-bold text-ink">Discover</h1>
+        <p className="text-sm font-semibold text-ink/70 mt-1 max-w-xl">
+          Practical notes about your own closet — zero shopping funnels.
         </p>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid md:grid-cols-2 gap-5">
         {gaps.map((gap) => (
-          <Card key={gap.id} className="p-6 space-y-4 bg-card/60">
+          <Card key={gap.id} className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-accent">
+                <span className="font-display text-xs font-bold uppercase text-raspberry">
                   {gap.type}
                 </span>
-                <h3 className="font-serif text-xl font-semibold text-foreground mt-1">{gap.title}</h3>
+                <h2 className="font-display text-xl font-bold text-ink mt-0.5">{gap.title}</h2>
               </div>
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-accent bg-accent/10 border border-accent/20 rounded-full px-2 py-1 whitespace-nowrap">
-                <Layers size={11} />
+              <span className="shrink-0 text-[11px] font-bold bg-marigold border-2 border-ink rounded-full px-2.5 py-0.5">
                 {gap.impact}
-              </div>
+              </span>
             </div>
-
-            <p className="text-xs text-muted-foreground leading-relaxed">{gap.description}</p>
-
-            {gap.recommendations.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-border/40">
-                {gap.recommendations.map((rec, idx) => (
-                  <div key={idx} className="flex items-center gap-3">
-                    <div
-                      className="w-8 h-8 rounded-lg border border-border flex-shrink-0"
-                      style={{ backgroundColor: rec.color }}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">
-                        {rec.name} <span className="text-muted-foreground font-normal">— {rec.brand}</span>
-                      </p>
-                      <p className="text-[10px] text-muted-foreground truncate">
-                        {rec.material} · {rec.price} · {rec.combos}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <p className="text-sm text-ink/80 leading-relaxed">{gap.description}</p>
+            <p className="text-xs font-bold text-teal border-t-2 border-dashed border-ink/15 pt-2.5">
+              Tip: {gap.tip}
+            </p>
           </Card>
         ))}
       </div>
+
+      {ownedItems.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-display text-2xl font-bold text-plum">Already in your closet</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {ownedItems.map((item) => (
+              <GarmentCard key={item.id} item={item} compact />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

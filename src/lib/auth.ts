@@ -1,59 +1,39 @@
-import NextAuth from 'next-auth';
-import Credentials from 'next-auth/providers/credentials';
+import 'server-only';
+import { cookies } from 'next/headers';
+import { getAdminAuth } from './firebase-admin';
 import { prisma } from './prisma';
-import bcrypt from 'bcryptjs';
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
-  providers: [
-    Credentials({
-      name: 'Credentials',
-      credentials: {
-        email: { label: 'Email', type: 'text' },
-        password: { label: 'Password', type: 'password' },
-      },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) return null;
+export const SESSION_COOKIE = 'muse_session';
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 5; // 5 days
 
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email as string }
-        });
+export interface SessionUser {
+  id: string; // Prisma User.id
+  email: string;
+  name: string | null;
+}
 
-        if (!user) return null;
+export async function auth(): Promise<{ user: SessionUser } | null> {
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!sessionCookie) return null;
 
-        const isPasswordValid = await bcrypt.compare(
-          credentials.password as string,
-          user.passwordHash
-        );
+  try {
+    const decoded = await getAdminAuth().verifySessionCookie(sessionCookie, true);
+    const user = await prisma.user.findUnique({
+      where: { firebaseUid: decoded.uid },
+      select: { id: true, email: true, name: true },
+    });
+    if (!user) return null;
+    return { user };
+  } catch {
+    return null;
+  }
+}
 
-        if (!isPasswordValid) return null;
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-        };
-      }
-    })
-  ],
-  pages: {
-    signIn: '/auth/login',
-  },
-  callbacks: {
-    async session({ session, token }) {
-      if (token && session.user) {
-        session.user.id = token.sub as string;
-      }
-      return session;
-    },
-    async jwt({ token, user }) {
-      if (user) {
-        token.sub = user.id;
-      }
-      return token;
-    }
-  },
-  session: {
-    strategy: 'jwt'
-  },
-  secret: process.env.NEXTAUTH_SECRET,
-});
+export async function requireUser(): Promise<SessionUser> {
+  const session = await auth();
+  if (!session?.user) {
+    throw new Error('Unauthorized');
+  }
+  return session.user;
+}

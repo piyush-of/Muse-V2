@@ -2,44 +2,21 @@
 
 import React, { useRef, useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion, useMotionValue, useTransform, useAnimation } from 'framer-motion';
-import { Check, X, Sparkles, RefreshCw, Layers, CalendarDays } from 'lucide-react';
+import { motion, useMotionValue, useTransform, useAnimation, useReducedMotion, type PanInfo } from 'framer-motion';
+import { Check, X, Sparkles, RefreshCw, CalendarDays, Shirt } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
+import { GarmentCard } from '@/components/ui/GarmentCard';
 import { getTodayOutfits, acceptOutfit, rejectOutfit, regenerateTodayCapsule } from '@/actions/capsule';
 import { getTodayContext, updateTodayContext } from '@/actions/context';
 import { useCapsuleStore } from '@/store/capsuleStore';
+import type { Outfit } from '@/types';
 
-interface Garment {
-  id: string;
-  photoUrl: string;
-  thumbnailUrl: string;
-  category: string;
-  color: string;
-  season: string;
-  formality: string;
-}
-
-interface Outfit {
-  id: string;
-  date: string;
-  itemIds: string[];
-  reasoning: string;
-  status: 'pending' | 'accepted' | 'rejected';
-  rejectionReason?: string | null;
-  garments?: Garment[];
-}
-
-interface DailyCapsuleProps {
-  initialOutfits: Outfit[];
-}
-
-export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
+export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfit[] }) {
   const queryClient = useQueryClient();
+  const prefersReduced = useReducedMotion();
 
-  // Server data lives in React Query (cached, refetched on mutation) —
-  // seeded with the server-rendered initial data so there's zero load latency.
   const { data } = useQuery({
     queryKey: ['todayOutfits'],
     queryFn: async () => {
@@ -60,21 +37,17 @@ export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
   });
 
   const outfits = data || [];
-
-  // Swipe-deck UI state stays local (Zustand) — it's ephemeral and must never
-  // wait on a network round trip.
   const { currentIndex, acceptedOutfitId, nextCard, setAcceptedOutfitId, reset } = useCapsuleStore();
 
   useEffect(() => {
-    // If a fresh compile already produced an accepted outfit (rare), reflect it.
-    const alreadyAccepted = initialOutfits.find(o => o.status === 'accepted');
+    const alreadyAccepted = initialOutfits.find((o) => o.status === 'accepted');
     if (alreadyAccepted) setAcceptedOutfitId(alreadyAccepted.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [contextDraft, setContextDraft] = useState('');
   const [editingContext, setEditingContext] = useState(false);
 
@@ -82,30 +55,31 @@ export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
     setContextDraft(todayContext || '');
   }, [todayContext]);
 
-  const confettiCanvasRef = useRef<HTMLCanvasElement>(null);
-  const animFrameRef = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rafRef = useRef<number | null>(null);
 
   const activeOutfit = outfits[currentIndex] || null;
-  const acceptedOutfit = outfits.find(o => o.id === acceptedOutfitId) || null;
+  const acceptedOutfit = outfits.find((o) => o.id === acceptedOutfitId) || null;
 
   const acceptMutation = useMutation({
     mutationFn: (outfitId: string) => acceptOutfit(outfitId),
     onSuccess: (res, outfitId) => {
       if (res.success) {
         setAcceptedOutfitId(outfitId);
-        triggerConfetti();
+        if (!prefersReduced) triggerConfetti();
         queryClient.invalidateQueries({ queryKey: ['todayOutfits'] });
       }
     },
   });
 
   const rejectMutation = useMutation({
-    mutationFn: ({ outfitId, reason }: { outfitId: string; reason: string }) => rejectOutfit(outfitId, reason),
+    mutationFn: ({ outfitId, reason }: { outfitId: string; reason: string }) =>
+      rejectOutfit(outfitId, reason),
     onSuccess: (res) => {
       if (res.success) {
         setRejectOpen(false);
         setRejectReason('');
-        setPendingAction(null);
+        setPendingId(null);
         nextCard();
         queryClient.invalidateQueries({ queryKey: ['todayOutfits'] });
       }
@@ -130,33 +104,19 @@ export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
     },
   });
 
-  const handleAccept = (outfitId: string) => acceptMutation.mutate(outfitId);
-
-  const handleRejectClick = (outfitId: string) => {
-    setPendingAction(outfitId);
-    setRejectOpen(true);
-  };
-
-  const confirmRejection = () => {
-    if (!pendingAction) return;
-    rejectMutation.mutate({ outfitId: pendingAction, reason: rejectReason });
-  };
-
-  // Drag physics setup
   const x = useMotionValue(0);
-  const rotate = useTransform(x, [-200, 200], [-15, 15]);
-  const opacity = useTransform(x, [-200, -150, 0, 150, 200], [0.5, 0.9, 1, 0.9, 0.5]);
+  const rotate = useTransform(x, [-200, 200], prefersReduced ? [0, 0] : [-12, 12]);
   const controls = useAnimation();
 
-  const handleDragEnd = async (event: any, info: any) => {
+  const handleDragEnd = async (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (!activeOutfit) return;
-    const threshold = 120;
-    if (info.offset.x > threshold) {
-      await controls.start({ x: 500, opacity: 0 });
-      handleAccept(activeOutfit.id);
-    } else if (info.offset.x < -threshold) {
-      await controls.start({ x: -500, opacity: 0 });
-      handleRejectClick(activeOutfit.id);
+    if (info.offset.x > 110) {
+      await controls.start({ x: prefersReduced ? 0 : 420, opacity: 0 });
+      acceptMutation.mutate(activeOutfit.id);
+    } else if (info.offset.x < -110) {
+      await controls.start({ x: prefersReduced ? 0 : -420, opacity: 0 });
+      setPendingId(activeOutfit.id);
+      setRejectOpen(true);
     } else {
       controls.start({ x: 0, opacity: 1 });
     }
@@ -167,71 +127,56 @@ export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
     x.set(0);
   }, [currentIndex, controls, x]);
 
-  // Confetti Particle Physics
   const triggerConfetti = () => {
-    const canvas = confettiCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
-
-    const colors = ['#4B3B66', '#7C62A8', '#EAE5F0', '#D9A05B', '#EDE9E2'];
-    const particles = Array.from({ length: 120 }, () => ({
+    const colors = ['#4A1D6E', '#E5386D', '#FFB000', '#00897B', '#1D1438'];
+    const particles = Array.from({ length: 80 }, () => ({
       x: canvas.width / 2,
-      y: canvas.height * 0.7,
-      vx: (Math.random() - 0.5) * 15,
-      vy: -12 - Math.random() * 8,
-      size: 4 + Math.random() * 6,
+      y: canvas.height * 0.65,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -10 - Math.random() * 8,
+      size: 5 + Math.random() * 5,
       color: colors[Math.floor(Math.random() * colors.length)],
       alpha: 1,
-      gravity: 0.28,
-      spin: Math.random() * 0.2
     }));
 
-    const render = () => {
+    const frame = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       let alive = false;
-      particles.forEach((p) => {
+      for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
-        p.vy += p.gravity;
-        p.alpha -= 0.012;
-
+        p.vy += 0.28;
+        p.alpha -= 0.016;
         if (p.alpha > 0) {
           alive = true;
-          ctx.save();
           ctx.globalAlpha = p.alpha;
           ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          ctx.fillRect(p.x, p.y, p.size, p.size);
         }
-      });
-
-      if (alive) {
-        animFrameRef.current = requestAnimationFrame(render);
       }
+      ctx.globalAlpha = 1;
+      if (alive) rafRef.current = requestAnimationFrame(frame);
     };
-    render();
+    frame();
   };
 
-  useEffect(() => {
-    return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    };
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
 
   return (
-    <div className="relative w-full min-h-[70vh] flex flex-col items-center justify-center gap-6">
-      <canvas ref={confettiCanvasRef} className="fixed inset-0 pointer-events-none z-50 w-full h-full" />
+    <div className="relative flex flex-col items-center gap-6">
+      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-50 w-full h-full" />
 
-      {/* TODAY'S CONTEXT — the calendar note that actually feeds the reasoning */}
-      <div className="w-full max-w-sm">
+      {/* Daily plan note */}
+      <div className="w-full max-w-md">
         {editingContext ? (
-          <div className="flex items-center gap-2">
+          <div className="flex gap-2">
             <input
               autoFocus
               value={contextDraft}
@@ -240,170 +185,164 @@ export default function DailyCapsule({ initialOutfits }: DailyCapsuleProps) {
                 if (e.key === 'Enter') contextMutation.mutate(contextDraft);
                 if (e.key === 'Escape') setEditingContext(false);
               }}
-              placeholder="What's today? e.g. client pitch, gym after work..."
-              className="flex-1 text-xs px-3 py-2 rounded-xl bg-card border border-border focus:outline-none focus:border-accent text-foreground placeholder-muted-foreground"
+              placeholder="Today's plan? e.g. coffee, presentation, rain..."
+              className="doodle-input flex-1 text-sm px-3 py-2"
             />
-            <Button size="sm" onClick={() => contextMutation.mutate(contextDraft)}>Save</Button>
+            <Button size="sm" onClick={() => contextMutation.mutate(contextDraft)}>
+              Save
+            </Button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
             <button
               onClick={() => setEditingContext(true)}
-              className="flex-1 flex items-center gap-2 text-[11px] text-muted-foreground hover:text-foreground transition-colors px-3 py-2 rounded-xl border border-dashed border-border/70 hover:border-border min-w-0"
+              className="flex-1 flex items-center gap-2 text-xs font-bold text-ink/80 doodle-input px-3 py-2 text-left min-w-0 cursor-pointer hover:bg-marigold/15"
             >
-              <CalendarDays size={12} className="flex-shrink-0" />
-              <span className="truncate">{todayContext || "Add today's plan (optional) — helps tailor the reasoning"}</span>
+              <CalendarDays size={14} className="shrink-0 text-plum" />
+              <span className="truncate">{todayContext || "Add today's plan (optional)"}</span>
             </button>
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => regenerateMutation.mutate()}
               disabled={regenerateMutation.isPending}
-              title="Regenerate today's capsule with the latest context"
-              className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-xl border border-border bg-card/45 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+              title="Regenerate today's capsule"
             >
-              <RefreshCw size={12} className={regenerateMutation.isPending ? 'animate-spin' : ''} />
-            </button>
+              <RefreshCw size={14} className={regenerateMutation.isPending ? 'animate-spin' : ''} />
+            </Button>
           </div>
         )}
       </div>
 
       {acceptedOutfit ? (
-        <Card className="max-w-md w-full text-center p-10 space-y-6 bg-card/65 backdrop-blur-md border border-border/80 shadow-xl">
-          <div className="w-16 h-16 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center text-accent mx-auto animate-bounce">
-            <Sparkles size={28} />
+        <Card className="w-full max-w-md text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-full bg-marigold border-[2.5px] border-ink flex items-center justify-center text-ink">
+            <Sparkles size={24} />
           </div>
-          <div className="space-y-2">
-            <h2 className="font-serif text-3xl font-bold text-foreground">Look Accepted</h2>
-            <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-              Your Daily Style decision has been compiled and WearEvents recorded. Enjoy your day!
-            </p>
+          <div>
+            <h2 className="font-display text-3xl font-bold text-plum">Look picked!</h2>
+            <p className="text-xs font-semibold text-ink/75 mt-1">Logged to your wear history.</p>
           </div>
-
-          <div className="grid grid-cols-3 gap-3 p-4 bg-background/30 rounded-2xl border border-border/40">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {acceptedOutfit.garments?.map((g) => (
-              <div key={g.id} className="relative aspect-[3/4] bg-muted rounded-lg overflow-hidden border border-border/20">
-                <img src={g.thumbnailUrl} alt={g.category} className="w-full h-full object-cover" />
-              </div>
+              <GarmentCard key={g.id} item={g} compact />
             ))}
           </div>
-
-          <p className="text-[10px] text-muted-foreground italic">"{acceptedOutfit.reasoning}"</p>
-
+          <p className="text-sm font-semibold text-ink/85 italic">&ldquo;{acceptedOutfit.reasoning}&rdquo;</p>
           <Button variant="outline" size="sm" onClick={() => setAcceptedOutfitId(null)} className="w-full">
-            View Suggestions Deck
+            Back to deck
           </Button>
         </Card>
       ) : activeOutfit ? (
-        <div className="w-full max-w-sm flex flex-col items-center gap-6">
-          {/* CARD DECK CONTAINER */}
-          <div className="relative w-full aspect-[3/4.2]">
+        <div className="w-full max-w-md flex flex-col items-center gap-5">
+          <div className="relative w-full">
             <motion.div
               drag="x"
               dragConstraints={{ left: 0, right: 0 }}
               onDragEnd={handleDragEnd}
               animate={controls}
-              style={{ x, rotate, opacity }}
-              className="absolute inset-0 cursor-grab active:cursor-grabbing z-10"
+              style={{ x, rotate }}
+              className="cursor-grab active:cursor-grabbing relative z-10"
             >
-              <Card className="w-full h-full p-6 flex flex-col justify-between bg-card border border-border shadow-2xl rounded-2xl">
-                {/* Outfit preview grid */}
-                <div className="grid grid-cols-2 gap-3 aspect-square mb-4">
-                  {activeOutfit.garments && activeOutfit.garments.length > 0 ? (
-                    activeOutfit.garments.map((g) => (
-                      <div key={g.id} className="relative bg-background/50 rounded-xl overflow-hidden border border-border/40 group">
-                        <img src={g.thumbnailUrl} alt={g.category} className="w-full h-full object-cover" />
-                        <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-card/90 border border-border/60 text-[9px] uppercase font-bold text-accent">
-                          {g.category}
-                        </div>
-                      </div>
-                    ))
+              <Card className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  {activeOutfit.garments?.length ? (
+                    activeOutfit.garments.map((g) => <GarmentCard key={g.id} item={g} compact />)
                   ) : (
-                    <div className="col-span-2 flex flex-col items-center justify-center text-muted-foreground border border-dashed border-border rounded-xl">
-                      <Layers size={24} className="mb-2" />
-                      <p className="text-[10px]">No garments available</p>
+                    <div className="col-span-2 py-10 text-center text-ink/60">
+                      <Shirt size={24} className="mx-auto mb-2" />
+                      <p className="text-xs font-bold">Add clothes to build looks.</p>
                     </div>
                   )}
                 </div>
 
-                {/* Reasoning text */}
-                <div className="space-y-1 mt-auto">
-                  <p className="text-[10px] uppercase font-bold tracking-wider text-accent">MUSE Reasoning</p>
-                  <p className="text-xs text-foreground font-medium leading-relaxed italic">
-                    "{activeOutfit.reasoning}"
+                <div className="border-t-2 border-dashed border-ink/20 pt-3">
+                  <p className="font-display text-xs font-bold text-teal uppercase">Why this works</p>
+                  <p className="text-sm font-semibold text-ink mt-1 leading-snug">
+                    &ldquo;{activeOutfit.reasoning}&rdquo;
                   </p>
                 </div>
               </Card>
             </motion.div>
-
-            {/* Back card preview for depth stack effect */}
-            {outfits[currentIndex + 1] && (
-              <div className="absolute inset-0 scale-[0.96] translate-y-3 opacity-40 blur-xs bg-card border border-border rounded-2xl -z-10 pointer-events-none" />
-            )}
           </div>
 
-          {/* CONTROL BUTTONS */}
-          <div className="flex justify-center gap-4 w-full">
-            <button
-              onClick={() => handleRejectClick(activeOutfit.id)}
-              className="w-12 h-12 flex items-center justify-center bg-card border border-border rounded-full text-muted-foreground hover:text-red-500 hover:border-red-500/30 active:scale-95 transition-all duration-300 shadow-sm"
-              title="Reject Outfit"
+          <div className="flex items-center justify-center gap-4">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPendingId(activeOutfit.id);
+                setRejectOpen(true);
+              }}
+              aria-label="Skip outfit"
+              className="w-14 h-14 rounded-full p-0"
             >
-              <X size={18} />
-            </button>
-            <button
-              onClick={() => handleAccept(activeOutfit.id)}
-              className="w-12 h-12 flex items-center justify-center bg-accent text-accent-foreground rounded-full hover:shadow-lg active:scale-95 transition-all duration-300 shadow-md"
-              title="Accept Outfit"
+              <X size={22} className="text-raspberry" />
+            </Button>
+            <Button
+              onClick={() => acceptMutation.mutate(activeOutfit.id)}
+              disabled={acceptMutation.isPending}
+              aria-label="Wear outfit"
+              className="w-16 h-16 rounded-full p-0 bg-teal text-paper"
             >
-              <Check size={18} />
-            </button>
+              <Check size={26} />
+            </Button>
           </div>
+          <p className="text-xs font-bold text-ink/60">Swipe left to skip · right to wear</p>
         </div>
       ) : (
-        <Card className="max-w-md w-full text-center p-8 space-y-4 bg-card/65 backdrop-blur-md border border-border/80">
-          <Layers className="mx-auto text-muted-foreground animate-pulse" size={28} />
-          <h3 className="font-serif text-xl font-semibold text-foreground">Outfits Exhausted</h3>
-          <p className="text-xs text-muted-foreground">
-            You've reviewed all suggested outfit combinations for today. Check back tomorrow for a new capsule!
+        <Card className="w-full max-w-md text-center space-y-4 py-10">
+          <Shirt size={28} className="mx-auto text-plum" />
+          <h2 className="font-display text-2xl font-bold text-ink">
+            {outfits.length === 0 ? 'Add a few clothes first' : 'All done for today'}
+          </h2>
+          <p className="text-sm text-ink/75">
+            {outfits.length === 0
+              ? 'Head to Closet and snap a few pieces so MUSE can compile daily outfits.'
+              : 'You reviewed every suggestion for today. Regenerate if your plans changed.'}
           </p>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => regenerateMutation.mutate()}
             disabled={regenerateMutation.isPending}
-            className="w-full flex items-center justify-center gap-2"
           >
-            <RefreshCw size={13} className={regenerateMutation.isPending ? 'animate-spin' : ''} />
-            Regenerate Today's Capsule
+            <RefreshCw size={14} className={`mr-1.5 ${regenerateMutation.isPending ? 'animate-spin' : ''}`} />
+            Regenerate capsule
           </Button>
         </Card>
       )}
 
-      {/* REJECTION MODAL */}
       <Dialog
         open={rejectOpen}
         onOpenChange={(open) => {
           setRejectOpen(open);
           if (!open) {
             controls.start({ x: 0, opacity: 1 });
-            setPendingAction(null);
+            setPendingId(null);
           }
         }}
-        title="Refine Suggestion"
-        description="Help the MUSE styling compiler calibrate tomorrow's combination."
+        title="Skip this combo?"
+        description="Tell MUSE why so tomorrow's picks fit better."
       >
         <div className="space-y-4">
           <textarea
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="E.g., Too formal for today, color mismatch, uncomfortable for weather..."
-            className="w-full h-24 p-3 bg-background border border-border rounded-xl text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent text-xs font-sans"
+            placeholder="e.g. Too warm for a jacket, not feeling this color..."
+            className="doodle-input w-full h-24 p-3 text-sm"
           />
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setRejectOpen(false)} className="flex-1">
               Cancel
             </Button>
-            <Button onClick={confirmRejection} disabled={rejectMutation.isPending} className="flex-1">
-              Log Rejection
+            <Button
+              onClick={() =>
+                pendingId && rejectMutation.mutate({ outfitId: pendingId, reason: rejectReason })
+              }
+              loading={rejectMutation.isPending}
+              className="flex-1"
+            >
+              Skip &amp; log
             </Button>
           </div>
         </div>
