@@ -21,7 +21,7 @@ interface GarmentCardProps {
   demoGraphic?: React.ReactNode;
 }
 
-export function GarmentCard({
+export const GarmentCard = React.memo(function GarmentCard({
   item,
   onClick,
   showHanger = false,
@@ -77,6 +77,7 @@ export function GarmentCard({
               alt={`${item.category} garment`}
               className="w-full h-full object-contain"
               loading="lazy"
+              decoding="async"
             />
           ) : (
             demoGraphic || (
@@ -109,4 +110,4 @@ export function GarmentCard({
       </Tag>
     </div>
   );
-}
+});

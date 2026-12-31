@@ -1,12 +1,9 @@
 'use server';
 
+import { todayStr } from '@/lib/day';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
-
-function todayStr() {
-  return new Date().toISOString().split('T')[0];
-}
 
 export async function getTodayContext() {
   const user = await requireUser();

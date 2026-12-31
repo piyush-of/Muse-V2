@@ -1,17 +1,14 @@
 'use server';
 
+import { todayStr } from '@/lib/day';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { generateOutfitReasoning } from '@/lib/gemini';
+import { generateReasons } from '@/lib/gemini';
 import { getWeatherSummary } from '@/lib/weather';
 import type { Outfit } from '@/types';
 import { revalidatePath } from 'next/cache';
 
 const FORMALITY_SCORE: Record<string, number> = { Casual: 0.1, 'Smart Casual': 0.5, Formal: 0.9 };
-
-function todayStr() {
-  return new Date().toISOString().split('T')[0];
-}
 
 export async function getTodayOutfits() {
   const user = await requireUser();
@@ -67,6 +64,9 @@ export async function acceptOutfit(outfitId: string) {
     if (!outfit) {
       return { success: false, error: 'Outfit suggestion not found' };
     }
+    if (outfit.status === 'accepted') {
+      return { success: true };
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.outfit.update({
@@ -85,18 +85,24 @@ export async function acceptOutfit(outfitId: string) {
       });
 
       if (outfit.itemIds.length > 0) {
-        const ownedIds = await tx.closetItem.findMany({
-          where: { id: { in: outfit.itemIds }, userId: user.id },
+        const existingWear = await tx.wearEvent.findFirst({
+          where: { outfitId },
           select: { id: true },
         });
-        await tx.wearEvent.createMany({
-          data: ownedIds.map(({ id }) => ({
-            userId: user.id,
-            closetItemId: id,
-            outfitId,
-            wornAt: new Date(),
-          })),
-        });
+        if (!existingWear) {
+          const ownedIds = await tx.closetItem.findMany({
+            where: { id: { in: outfit.itemIds }, userId: user.id },
+            select: { id: true },
+          });
+          await tx.wearEvent.createMany({
+            data: ownedIds.map(({ id }) => ({
+              userId: user.id,
+              closetItemId: id,
+              outfitId,
+              wornAt: new Date(),
+            })),
+          });
+        }
       }
     });
 
@@ -172,7 +178,7 @@ function weightedPick<T>(candidates: { item: T; weight: number }[]): T | null {
 }
 
 async function compileUserDailyCapsule(userId: string, dateStr: string) {
-  const [items, user, styleProfile, dailyContext, recentWear] = await Promise.all([
+  const [items, user, styleProfile, dailyContext, recentWear, recentRejected] = await Promise.all([
     prisma.closetItem.findMany({ where: { userId } }),
     prisma.user.findUnique({ where: { id: userId }, select: { latitude: true, longitude: true } }),
     prisma.styleProfile.findUnique({ where: { userId } }),
@@ -181,6 +187,12 @@ async function compileUserDailyCapsule(userId: string, dateStr: string) {
       where: { userId },
       orderBy: { wornAt: 'desc' },
       distinct: ['closetItemId'],
+    }),
+    prisma.outfit.findMany({
+      where: { userId, status: 'rejected', rejectionReason: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { itemIds: true, rejectionReason: true },
     }),
   ]);
 
@@ -192,6 +204,11 @@ async function compileUserDailyCapsule(userId: string, dateStr: string) {
     (styleProfile?.traits as Record<string, number> | undefined)?.['relaxed-structured'] ?? 0.5;
 
   const lastWornMap = new Map(recentWear.map((w) => [w.closetItemId, w.wornAt.getTime()]));
+  const rejectedItemIds = new Set(recentRejected.flatMap((r) => r.itemIds));
+  const skipReasons = recentRejected
+    .map((r) => r.rejectionReason?.trim())
+    .filter((r): r is string => Boolean(r && r !== 'No reason specified'))
+    .slice(0, 5);
   const now = Date.now();
   const DAY_MS = 1000 * 60 * 60 * 24;
 
@@ -201,7 +218,8 @@ async function compileUserDailyCapsule(userId: string, dateStr: string) {
     const recencyWeight = Math.min(daysSinceWorn, 60) / 60;
     const formalityWeight = 1 - Math.abs((FORMALITY_SCORE[item.formality] ?? 0.5) - relaxedStructured);
     const rainPenalty = weather.willRain && item.category === 'Shoes' && item.formality === 'Formal' ? 0.5 : 1;
-    return Math.max(0.05, recencyWeight * 0.6 + formalityWeight * 0.4) * rainPenalty;
+    const skipPenalty = rejectedItemIds.has(item.id) ? 0.5 : 1;
+    return Math.max(0.05, recencyWeight * 0.6 + formalityWeight * 0.4) * rainPenalty * skipPenalty;
   };
 
   const byCategory = (cat: string) => items.filter((i) => i.category === cat);
@@ -216,11 +234,12 @@ async function compileUserDailyCapsule(userId: string, dateStr: string) {
     return source.length ? weightedPick(source.map((item) => ({ item, weight: scoreItem(item) }))) : null;
   };
 
+  const looks: { ids: string[]; text: string }[] = [];
   const usedTopIds = new Set<string>();
   const usedBottomIds = new Set<string>();
   const wantsOuterwear = (weather.temperatureC !== null && weather.temperatureC < 18) || weather.willRain;
 
-  for (let idx = 0; idx < 3; idx++) {
+  for (let idx = 0; idx < 6; idx++) {
     const chosen = [
       { item: pickWeighted(tops.length ? tops : items, usedTopIds), label: 'Tops' },
       { item: pickWeighted(bottoms.length ? bottoms : items, usedBottomIds), label: 'Bottoms' },
@@ -236,20 +255,19 @@ async function compileUserDailyCapsule(userId: string, dateStr: string) {
     if (chosen[0]) usedTopIds.add(chosen[0].item.id);
     if (chosen[1]) usedBottomIds.add(chosen[1].item.id);
 
-    const reasoning = await generateOutfitReasoning(
-      chosen.map(({ item, label }) => ({ color: item.color, category: label })),
-      weather.summary,
-      calendarEvent
-    );
-
-    await prisma.outfit.create({
-      data: {
-        userId,
-        date: dateStr,
-        itemIds: chosen.map(({ item }) => item.id),
-        reasoning,
-        status: 'pending',
-      },
-    });
+    const ids = chosen.map(({ item }) => item.id);
+    if (looks.some((l) => l.ids.join() === ids.join())) continue;
+    looks.push({ ids, text: chosen.map(({ item, label }) => `${item.color} ${label}`).join(', ') });
   }
+
+  const reasons = await generateReasons(looks.map((l) => l.text), weather.summary, calendarEvent, skipReasons);
+  await prisma.outfit.createMany({
+    data: looks.map((l, i) => ({
+      userId,
+      date: dateStr,
+      itemIds: l.ids,
+      reasoning: reasons[i] || 'Picked for today’s weather and your wear history.',
+      status: 'pending',
+    })),
+  });
 }

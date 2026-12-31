@@ -1,23 +1,33 @@
 'use client';
 
 import React, { useRef, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, useMotionValue, useTransform, useAnimation, useReducedMotion, type PanInfo } from 'framer-motion';
 import { Check, X, Sparkles, RefreshCw, CalendarDays, Shirt } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Dialog } from '@/components/ui/Dialog';
 import { GarmentCard } from '@/components/ui/GarmentCard';
+
+const Dialog = dynamic(() => import('@/components/ui/Dialog').then((m) => m.Dialog), { ssr: false });
 import { getTodayOutfits, acceptOutfit, rejectOutfit, regenerateTodayCapsule } from '@/actions/capsule';
 import { getTodayContext, updateTodayContext } from '@/actions/context';
 import { useCapsuleStore } from '@/store/capsuleStore';
+import { GarmentDoodle, stylingTip } from '@/components/ui/GarmentDoodle';
+import LiveSky from './LiveSky';
 import type { Outfit } from '@/types';
 
-export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfit[] }) {
+export default function DailyCapsule({
+  initialOutfits,
+  initialContext = '',
+}: {
+  initialOutfits: Outfit[];
+  initialContext?: string;
+}) {
   const queryClient = useQueryClient();
   const prefersReduced = useReducedMotion();
 
-  const { data } = useQuery({
+  const { data, isError: outfitsError } = useQuery({
     queryKey: ['todayOutfits'],
     queryFn: async () => {
       const res = await getTodayOutfits();
@@ -31,13 +41,14 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
     queryKey: ['todayContext'],
     queryFn: async () => {
       const res = await getTodayContext();
-      return res.success ? res.calendarEvent : '';
+      if (!res.success) throw new Error(res.error || 'Failed to load plan');
+      return res.calendarEvent || '';
     },
-    initialData: '',
+    initialData: initialContext,
   });
 
   const outfits = data || [];
-  const { currentIndex, acceptedOutfitId, nextCard, setAcceptedOutfitId, reset } = useCapsuleStore();
+  const { acceptedOutfitId, setAcceptedOutfitId, reset } = useCapsuleStore();
 
   useEffect(() => {
     const alreadyAccepted = initialOutfits.find((o) => o.status === 'accepted');
@@ -54,7 +65,7 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
 
-  const activeOutfit = outfits[currentIndex] || null;
+  const activeOutfit = outfits.find((o) => o.status === 'pending') || null;
   const acceptedOutfit = outfits.find((o) => o.id === acceptedOutfitId) || null;
 
   const acceptMutation = useMutation({
@@ -76,7 +87,6 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
         setRejectOpen(false);
         setRejectReason('');
         setPendingId(null);
-        nextCard();
         queryClient.invalidateQueries({ queryKey: ['todayOutfits'] });
       }
     },
@@ -121,7 +131,7 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
   useEffect(() => {
     controls.set({ x: 0, opacity: 1 });
     x.set(0);
-  }, [currentIndex, controls, x]);
+  }, [activeOutfit?.id, controls, x]);
 
   const triggerConfetti = () => {
     const canvas = canvasRef.current;
@@ -165,9 +175,31 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
 
+  const actionError =
+    outfitsError
+      ? 'Could not refresh outfits. Please try again.'
+      : acceptMutation.error?.message ||
+        rejectMutation.error?.message ||
+        regenerateMutation.error?.message ||
+        contextMutation.error?.message ||
+        null;
+
   return (
     <div className="relative flex flex-col items-center gap-6">
       <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-50 w-full h-full" />
+
+      <LiveSky
+        onPlan={async (plan) => {
+          await contextMutation.mutateAsync(plan);
+          if (!acceptedOutfit) regenerateMutation.mutate();
+        }}
+      />
+
+      {actionError && (
+        <p className="w-full max-w-md text-xs font-bold text-raspberry doodle-box-sm bg-raspberry/10 px-3 py-2">
+          {actionError}
+        </p>
+      )}
 
       {/* Daily plan note */}
       <div className="w-full max-w-md">
@@ -233,7 +265,7 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
           </Button>
         </Card>
       ) : activeOutfit ? (
-        <div className="w-full max-w-md flex flex-col items-center gap-5">
+        <div id="capsule-deck" data-tour="capsule" className="w-full max-w-md flex flex-col items-center gap-5">
           <div className="relative w-full">
             <motion.div
               drag="x"
@@ -241,7 +273,7 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
               onDragEnd={handleDragEnd}
               animate={controls}
               style={{ x, rotate }}
-              className="cursor-grab active:cursor-grabbing relative z-10"
+              className="cursor-grab active:cursor-grabbing relative z-10 will-change-transform touch-pan-y"
             >
               <Card className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
@@ -254,6 +286,13 @@ export default function DailyCapsule({ initialOutfits }: { initialOutfits: Outfi
                     </div>
                   )}
                 </div>
+
+                {activeOutfit.garments?.filter((g) => g.category === 'Tops').map((g) => (
+                  <div key={g.id} className="flex items-center gap-3">
+                    <div className="w-14 h-14 shrink-0"><GarmentDoodle category={g.category} color={g.color} /></div>
+                    <p className="text-xs font-bold">{stylingTip(g.color)}</p>
+                  </div>
+                ))}
 
                 <div className="border-t-2 border-dashed border-ink/20 pt-3">
                   <p className="font-display text-xs font-bold text-teal uppercase">Why this works</p>

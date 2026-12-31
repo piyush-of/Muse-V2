@@ -31,20 +31,23 @@ export async function askGemini(prompt: string): Promise<string> {
   return response.text || '';
 }
 
-export async function generateOutfitReasoning(
-  selectedItems: { color: string; category: string }[],
+export async function generateReasons(
+  looks: string[],
   weather: string,
-  calendarEvent: string
-): Promise<string> {
-  const prompt = `You are a friendly wardrobe stylist. Write one short, plain-language sentence explaining why these pieces work together today. Return ONLY JSON: {"reasoning": "..."}.\n\nItems: ${JSON.stringify(selectedItems)}\nWeather: ${weather}\nPlan: ${calendarEvent}`;
-
+  plan: string,
+  skipReasons: string[] = []
+): Promise<string[]> {
   try {
-    const raw = await askGemini(prompt);
-    const parsed = parseGeminiJson<{ reasoning?: string }>(raw);
-    return parsed?.reasoning?.trim() || 'A balanced combo picked for today’s weather and wear history.';
-  } catch (error) {
-    console.error('generateOutfitReasoning fallback:', error);
-    return 'A balanced combo picked from your closet for today’s weather.';
+    const avoids = skipReasons.length ? `\nAvoid: ${skipReasons.join('; ')}` : '';
+    const r = await getClient().models.generateContent({
+      model: GEMINI_MODEL,
+      contents: `Stylist. Per look, one sentence (max 18 words): why it suits, plus one styling move for the top.\nWeather:${weather}\nPlan:${plan}${avoids}\n${looks.join('\n')}`,
+      config: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY' as never, items: { type: 'STRING' as never } } },
+    });
+    return JSON.parse(r.text || '[]');
+  } catch (e) {
+    console.error('generateReasons:', e);
+    return [];
   }
 }
 

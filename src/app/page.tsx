@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { motion, MotionConfig } from 'framer-motion';
 import { RotateCcw } from 'lucide-react';
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { GarmentCard } from '@/components/ui/GarmentCard';
 import { Card } from '@/components/ui/Card';
+import { MuseLogo } from '@/components/ui/MuseLogo';
 
 const DEMO_ITEMS = [
   {
@@ -87,13 +89,18 @@ export default function LandingPage() {
       <div className="min-h-screen flex flex-col">
         {/* Header */}
         <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-full bg-marigold border-[2.5px] border-ink shadow-[2px_2px_0_#1D1438] flex items-center justify-center font-display font-bold text-ink">
-              M
-            </span>
-            <span className="font-display font-bold text-2xl text-plum">MUSE</span>
+          <Link href="/" aria-label="MUSE Home">
+            <MuseLogo size="md" />
+          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              href="/contact"
+              className="hidden sm:inline-block font-display text-xs font-bold text-ink/75 hover:text-plum underline-offset-4 hover:underline"
+            >
+              Contact &amp; Feedback
+            </Link>
+            <GoogleSignInButton label="Continue with Google" size="sm" />
           </div>
-          <GoogleSignInButton label="Continue with Google" size="sm" />
         </header>
 
         {/* Hero + swinging SVG wardrobe doors */}
@@ -207,7 +214,12 @@ export default function LandingPage() {
         </main>
 
         <footer className="max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 border-t-2 border-dashed border-ink/20 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-bold text-ink/65">
-          <span>MUSE — Built around the clothes you already own.</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>MUSE — Built around the clothes you already own.</span>
+            <Link href="/contact" className="text-plum underline hover:text-raspberry">
+              Contact &amp; Feedback
+            </Link>
+          </div>
           <GoogleSignInButton label="Continue with Google" size="sm" />
         </footer>
       </div>

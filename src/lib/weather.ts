@@ -53,7 +53,7 @@ export async function getWeatherSummary(
 
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,precipitation,weather_code&timezone=auto`;
-    const res = await fetch(url, { next: { revalidate: 1800 } }); // cache 30 min
+    const res = await fetch(url, { next: { revalidate: 600 } }); // cache 30 min
 
     if (!res.ok) throw new Error(`Open-Meteo responded ${res.status}`);
 

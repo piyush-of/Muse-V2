@@ -4,10 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { signOut } from 'firebase/auth';
-import { LogOut, Layers, Shirt, Compass, Sparkles, Menu, X } from 'lucide-react';
+import { LogOut, Layers, Shirt, Compass, Sparkles, Menu, X, HelpCircle, MessageSquare } from 'lucide-react';
 import { MotionConfig } from 'framer-motion';
 import { getClientAuth } from '@/lib/firebase-client';
 import { updateUserLocation } from '@/actions/settings';
+import { MuseLogo } from '@/components/ui/MuseLogo';
+import OnboardingTour, { startOnboardingTour } from './OnboardingTour';
 
 interface DashboardShellProps {
   user: {
@@ -20,10 +22,10 @@ interface DashboardShellProps {
 }
 
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Today', icon: Layers },
-  { href: '/dashboard/closet', label: 'Closet', icon: Shirt },
-  { href: '/dashboard/discover', label: 'Discover', icon: Compass },
-  { href: '/dashboard/profile', label: 'Style DNA', icon: Sparkles },
+  { href: '/dashboard', label: 'Today', icon: Layers, tour: 'nav-today' },
+  { href: '/dashboard/closet', label: 'Closet', icon: Shirt, tour: 'nav-closet' },
+  { href: '/dashboard/discover', label: 'Discover', icon: Compass, tour: 'nav-discover' },
+  { href: '/dashboard/profile', label: 'Style DNA', icon: Sparkles, tour: 'nav-profile' },
 ];
 
 export default function DashboardShell({
@@ -62,11 +64,8 @@ export default function DashboardShell({
       <div className="min-h-screen flex flex-col md:flex-row">
         {/* Mobile header */}
         <header className="md:hidden sticky top-0 z-50 flex items-center justify-between px-4 py-3 bg-paper border-b-[2.5px] border-ink">
-          <Link href="/dashboard" className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-marigold border-2 border-ink flex items-center justify-center font-display font-bold text-ink">
-              M
-            </span>
-            <span className="font-display font-bold text-xl text-plum">MUSE</span>
+          <Link href="/dashboard" aria-label="MUSE Dashboard">
+            <MuseLogo size="sm" />
           </Link>
           <button
             onClick={() => setMobileMenuOpen((v) => !v)}
@@ -84,22 +83,20 @@ export default function DashboardShell({
           }`}
         >
           <div className="space-y-7">
-            <Link href="/dashboard" className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-full bg-marigold border-[2.5px] border-ink shadow-[2px_2px_0_#1D1438] flex items-center justify-center font-display font-bold text-ink">
-                M
-              </span>
-              <span className="font-display font-bold text-2xl text-plum tracking-tight">MUSE</span>
+            <Link href="/dashboard" aria-label="MUSE Dashboard">
+              <MuseLogo size="md" />
             </Link>
 
             <nav className="space-y-2" aria-label="Dashboard navigation">
-              {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+              {NAV_ITEMS.map(({ href, label, icon: Icon, tour }) => {
                 const active = pathname === href;
                 return (
                   <Link
                     key={href}
                     href={href}
+                    data-tour={tour}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-3 px-4 py-2.5 font-display text-sm font-bold transition-all ${
+                    className={`flex items-center gap-3 px-4 py-2.5 font-display text-sm font-bold transition-colors ${
                       active
                         ? 'doodle-btn bg-plum text-paper'
                         : 'rounded-xl text-ink hover:bg-marigold/25'
@@ -113,7 +110,28 @@ export default function DashboardShell({
             </nav>
           </div>
 
-          <div className="pt-4 border-t-2 border-dashed border-ink/25 space-y-3">
+          <div className="pt-4 border-t-2 border-dashed border-ink/25 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  startOnboardingTour();
+                }}
+                className="flex-1 rounded-xl border-2 border-ink/20 hover:border-ink px-2.5 py-1.5 font-display text-[11px] font-bold text-ink flex items-center justify-center gap-1.5 cursor-pointer hover:bg-marigold/20 transition-colors"
+              >
+                <HelpCircle size={13} className="text-plum" />
+                <span>Take Tour</span>
+              </button>
+              <Link
+                href="/contact"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 rounded-xl border-2 border-ink/20 hover:border-ink px-2.5 py-1.5 font-display text-[11px] font-bold text-ink flex items-center justify-center gap-1.5 hover:bg-teal/15 transition-colors"
+              >
+                <MessageSquare size={13} className="text-teal" />
+                <span>Contact</span>
+              </Link>
+            </div>
             <div className="px-1 overflow-hidden">
               <p className="font-display text-sm font-bold text-ink truncate">
                 {user.name || user.email.split('@')[0]}
@@ -139,6 +157,7 @@ export default function DashboardShell({
 
         <main className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-8">{children}</main>
       </div>
+      <OnboardingTour />
     </MotionConfig>
   );
 }

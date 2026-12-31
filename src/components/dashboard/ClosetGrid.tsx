@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Camera, Trash2, Save, AlertTriangle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -172,10 +172,13 @@ export default function ClosetGrid({ items: initialItems }: { items: ClosetItem[
     }
   };
 
-  const visibleCategories =
-    categoryFilter === 'All'
-      ? CATEGORIES.filter((cat) => items.some((i) => i.category === cat))
-      : [categoryFilter];
+  const visibleCategories = useMemo(
+    () =>
+      categoryFilter === 'All'
+        ? CATEGORIES.filter((cat) => items.some((i) => i.category === cat))
+        : [categoryFilter],
+    [categoryFilter, items]
+  );
 
   return (
     <div className="space-y-7">
